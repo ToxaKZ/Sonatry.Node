@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2023", "ESNext.Disposable"]
+  },
+  "include": ["packages/**/*.d.ts", "tests/types/*.ts"]
+}

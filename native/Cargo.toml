@@ -1,0 +1,18 @@
+[package]
+name = "sonatry-node-bridge"
+version = "0.2.0-alpha.1"
+edition = "2024"
+license = "MIT"
+description = "Node-API adapter for the Sonatry native libraries"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "=3.16.3", default-features = false, features = ["napi8"] }
+napi-derive = "=3.7.2"
+libloading = "=0.9.1"
+serde_json = "=1.0.154"
+
+[build-dependencies]
+napi-build = "=2.7.0"

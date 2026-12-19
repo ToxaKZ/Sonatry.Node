@@ -1,0 +1,14 @@
+{
+  "name": "@sonatry/core",
+  "version": "0.2.0-alpha.1",
+  "description": "Embedded Sonatry audio engine for Node.js",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" } },
+  "files": ["index.js", "index.d.ts", "native", "LICENSE"],
+  "dependencies": { "@sonatry/native-bridge": "0.2.0-alpha.1" },
+  "engines": { "node": ">=22.13.0" },
+  "license": "MIT",
+  "repository": "github:ToxaKZ/Sonatry.Node"
+}

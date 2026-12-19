@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { DataStore } from '@sonatry/data';
+import { pcm16Wav } from './fixtures.mjs';
+
+const code = (expected) => (error) => error.code === expected;
+
+export async function verifyData(ruDocument, russian, folder) {
+  let store;
+  try {
+  const database = join(folder, 'sdk.db');
+  store = await DataStore.open(database);
+  const info = await store.info();
+  assert.equal(info.schemaVersion, 1);
+  await assert.rejects(DataStore.open(database), code('store_in_use'));
+  const sid = ruDocument.session.id;
+  await store.putSession({ id: sid, title: ruDocument.session.title, state: 'completed', createdAt: ruDocument.session.createdAt, revision: 1, metadata: ruDocument.session }, 0);
+  const ruAudio = await pcm16Wav(russian);
+  await store.putTrack({ sessionId: sid, id: 'file', sampleRate: ruAudio.sampleRate, channels: ruAudio.channels });
+  const [first, second] = ruDocument.segments;
+  const document = { id: 'sdk-fixture', kind: 'profile', scopeId: 'sdk', revision: 1, payload: { language: 'ru' } };
+  const artifact = { id: randomUUID(), sessionId: sid, scopeId: 'sdk', kind: 'translation', version: 1, sources: [{ segmentId: first.segmentId, revision: first.revision }], processorId: 'sdk-fixture', content: { text: 'Test artifact, without any LLM call.' } };
+  const contextOnly = { ...artifact, id: randomUUID(), kind: 'context-fixture', sources: [{ segmentId: first.segmentId, revision: first.revision, role: 'context' }, { segmentId: second.segmentId, revision: second.revision, role: 'primary' }] };
+  await store.commit({ segments: ruDocument.segments.map((segment) => ({ segment, expectedRevision: 0 })), artifacts: [{ artifact }, { artifact: contextOnly }], documents: [{ document, expectedRevision: 0 }] });
+  const page = await store.listSegments(sid, { limit: 1 });
+  assert.equal(page.items.length, 1);
+  assert.equal(page.nextOffset, 1);
+  const links = await store.listArtifacts({ scopeId: 'sdk', sessionId: sid, sources: [{ segmentId: first.segmentId, revision: first.revision }], limit: 1 });
+  assert.deepEqual(links.items.map((item) => item.id), [artifact.id]);
+  assert.equal(links.nextOffset, null);
+  const updated = { ...first, revision: first.revision + 1, text: `${first.text} Исправлено` };
+  await store.commit({ segments: [{ segment: updated, expectedRevision: first.revision }] });
+  assert.equal((await store.getSegment(sid, first.segmentId)).revision, updated.revision);
+  assert.equal((await store.getSegment(sid, first.segmentId, first.revision)).text, first.text);
+  const updatedLinks = await store.listArtifacts({ scopeId: 'sdk', sessionId: sid, sources: [{ segmentId: first.segmentId, revision: updated.revision }] });
+  assert.equal(updatedLinks.items.length, 0);
+  const rollbackSegment = { ...first, segmentId: randomUUID(), revision: 1 };
+  await assert.rejects(store.commit({ segments: [{ segment: rollbackSegment, expectedRevision: 0 }], documents: [{ document: { ...document, revision: 2 }, expectedRevision: 99 }] }), code('revision_conflict'));
+  await assert.rejects(store.getSegment(sid, rollbackSegment.segmentId), code('not_found'));
+  assert.equal((await store.getDocument('sdk', 'profile', document.id)).revision, 1);
+  const hits = await store.search('Исправлено', { sessionId: sid });
+  assert.equal(hits.items[0].segment.segmentId, first.segmentId);
+  assert((await store.changes()).length > 0);
+  const imported = await store.importAudio(sid, 'file', russian);
+  assert.equal(imported.frameCount, ruAudio.frameCount);
+  const range = await store.readAudio(sid, 'file', 25, 160);
+  assert.deepEqual(range.pcm, ruAudio.pcm.subarray(25 * ruAudio.channels * 2, 185 * ruAudio.channels * 2));
+  await assert.rejects(store.readAudio(sid, 'file', imported.frameCount, 1), code('range_unavailable'));
+  await store.putTrack({ sessionId: sid, id: 'live', sampleRate: ruAudio.sampleRate, channels: ruAudio.channels });
+  const chunk = ruAudio.pcm.subarray(0, 200 * ruAudio.channels * 2);
+  const live = await store.appendAudio(sid, 'live', chunk, { expectedFrames: 0 });
+  assert.equal(live.frameCount, 200);
+  assert.equal((await store.appendAudio(sid, 'live', chunk, { expectedFrames: 0 })).frameCount, 200);
+  assert.deepEqual((await store.readAudio(sid, 'live', 0, 200)).pcm, chunk);
+    const nextChunk = ruAudio.pcm.subarray(200 * ruAudio.channels * 2, 400 * ruAudio.channels * 2);
+    assert.equal((await store.appendAudio(sid, 'live', nextChunk, { expectedFrames: 200 })).frameCount, 400);
+    assert.deepEqual((await store.readAudio(sid, 'live', 175, 100)).pcm, ruAudio.pcm.subarray(175 * ruAudio.channels * 2, 275 * ruAudio.channels * 2));
+  await store.close();
+  store = await DataStore.open(database);
+  assert.equal((await store.getSegment(sid, first.segmentId)).revision, updated.revision);
+  assert.equal((await store.latestArtifact(sid, 'sdk', 'translation')).id, artifact.id);
+  assert.deepEqual((await store.readAudio(sid, 'file', 25, 160)).pcm, range.pcm);
+    const review = { ...document, id: 'review', kind: 'review', sessionId: sid };
+    await store.commit({ documents: [{ document: review, expectedRevision: 0 }, { document: { ...review, scopeId: 'other' }, expectedRevision: 0 }] });
+    await store.deleteSessionDocuments(sid, 'sdk', 'review');
+    await assert.rejects(store.getDocument('sdk', 'review', 'review'), code('not_found'));
+    assert.equal((await store.getDocument('other', 'review', 'review')).revision, 1);
+    assert.equal((await store.getDocument('sdk', 'profile', document.id)).revision, 1);
+    const importedSegment = { ...first, segmentId: randomUUID(), revision: 4, text: 'Архивный тестовый фрагмент' };
+    const importedDocument = { ...document, id: 'imported-profile', revision: 7 };
+    await store.importBatch({ segments: [{ segment: importedSegment, expectedRevision: 0 }], documents: [{ document: importedDocument, expectedRevision: 0 }] });
+    assert.equal((await store.getSegment(sid, importedSegment.segmentId)).revision, 4);
+    assert.equal((await store.getDocument('sdk', 'profile', importedDocument.id)).revision, 7);
+    await assert.rejects(store.getSegment(sid, importedSegment.segmentId, 1), code('not_found'));
+  return { name: 'durable-data', sessionId: sid, segmentCount: ruDocument.segments.length, historicalRevision: first.revision, exactSourceFilter: true, rollback: true, fullTextSearch: true, binaryAudio: true, reopen: true };
+  } finally { if (store) await store.close(); }
+}
