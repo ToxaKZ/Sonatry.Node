@@ -2,8 +2,9 @@
 
 [Sonatry](https://github.com/ToxaKZ/Sonatry#readme) / [Build and verify](#build-and-verify) · [WAV example](examples/transcribe.mjs) · [MIT](LICENSE)
 
-Node.js and TypeScript bindings for the Sonatry Rust engine and storage. They run
-in the application's process and do not require .NET or a Sonatry server.
+The Node.js and TypeScript SDK loads [Sonatry.Core](https://github.com/ToxaKZ/Sonatry.Core)
+for transcription and [Sonatry.Data](https://github.com/ToxaKZ/Sonatry.Data) for storage.
+A Node-API addon calls each Rust library through its C ABI in your application process.
 
 The SDK is split into three local npm packages, version `0.2.0-alpha.1`:
 
@@ -21,9 +22,11 @@ have not been published to npm.
 
 For a local build, follow [Build and verify](#build-and-verify). To run only the transport tests, use `npm ci --ignore-scripts`, `npm run build` and `npm test` in that order. The build compiles the Node-API addon. No model or Core/Data library is needed for these tests.
 
-Once you have [built Core and downloaded the sample](https://github.com/ToxaKZ/Sonatry#transcribe-a-wav), run the example from this directory with the same sibling layout.
+After [downloading the model and sample](https://github.com/ToxaKZ/Sonatry#transcribe-a-wav),
+build the Core shared library and run the example from this directory on macOS.
 
 ```sh
+(cd ../Sonatry.Core && cargo build --release --locked -p sonatry-core-ffi)
 SONATRY_CORE_LIBRARY="$PWD/../Sonatry.Core/target/release/libsonatry_core.dylib" \
   node examples/transcribe.mjs ../.local/audio/jfk.wav ../.local/models/ggml-base.bin en
 ```
